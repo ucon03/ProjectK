@@ -1,0 +1,107 @@
+#include <iostream> // C++의 입출력 라이브러리, 컴파일 타임에 타입 안정성을 높일 수 있음
+#include <pcap.h>
+#include <string> // C와 달리 문자열을 유연하게 다룰 수 있음
+
+#ifndef u_char
+typedef unsigned char u_char;
+#endif
+
+struct EthernetHeader {
+  u_char dest[6];
+  u_char src[6];
+  u_short type;
+};
+
+
+
+int main(){
+  //1. 준비물 챙기기
+
+  //에러 메시지를 담을 변수, PCAP_ERRBUF_SIZE는 PCAP에서 제공하는 에러 메시지의 크기(일반적으로 256바이트)
+  char errbuf[PCAP_ERRBUF_SIZE];
+
+  //pcap_if_t는 네트워크 인터페이스(랜카드)의 정보를 담는 구조체임. 장치에서 사용되는 네트워크 인터페이스들의 장치에 대한 정보를 담음
+  //interfaces는 네트워크 인터페이스 목록(리스트)를 가리키는 포인터 변수 
+  pcap_if_t *interfaces, *temp;
+
+  //2. 내 컴퓨터의 랜카드 찾기
+  //pcap_findalldevs(argument1,argument2) --> OS에게 내 컴퓨터의 모든 네트워크 인터페이스를 찾도록 지시하는 함수이다. 성공하면 0, 실패하면 -1을 반환한다.
+  if(pcap_findalldevs(&interfaces, errbuf) == -1){
+    std::cerr << "장치 검색 실패:" << errbuf << std::endl;
+    return -1;
+  }
+  // 랜카드의 목록을 성공적으로 찾았을 때, 네트워크 목록의 가장 첫번째 노드를 "임시로" temp에 저장
+  temp = interfaces;
+
+  // 네트워크 인터페이스의 정보들 중에 "name"에 대한 정보를 저장
+  std::string dev_name = temp -> name;
+  std::cout << "[타켓 장치]:" << dev_name << std::endl;
+
+  //3. 네트워크 패킷 수집(선택한 네트워크 인터페이스를 통해)
+  //pcap_open_live: 선택한 장치를 실시간 캡쳐 모드로 연다. 이 함수가 성공해야 handle이라는 제어권을 얻을 수 있음
+  pcap_t *handle = pcap_open_live(
+    dev_name.c_str(), //C++ 스타일의 장치 이름을 C 스타일의 문자열로 변환
+    BUFSIZ, //스냅샷 길이, 패킷을 얼만큼 잘라서 가져올지 결정(보통 65535)
+    1, //promiscuous mode(무차별 모드): 나에게 오는 패킷뿐만 아니라 타인의 패킷까지 수집함. 0으로 설정하면 무차별 모드를 끔(패킷 수집을 위해선 필수 옵션)
+    1000, // 타임아웃 시간 설정(1000ms = 1초 동안 기다려도 패킷이 없으면 넘어가라는 뜻)
+    errbuf //에러 메시지는 여기다 저장할 것을 지정
+  );
+  // handle이 비어있으면 제어권을 얻지 못했다는 뜻이므로 에러 처리
+  if(handle == nullptr){
+    std::cerr << "장치 열기 실패:" << errbuf << std::endl;
+    std::cerr << "-> sudo 권한으로 실행했는지 확인하세요" << std::endl;
+    return -1;
+  }
+
+  std::cout << "패킷 감지 시작... (인터넷을 사용해보세요)" << std::endl;
+
+  //4. 패킷 낚아채기
+  //패킷의 헤더 정보(시간, 길이)를 저장할 구조체 변수 선언
+  struct pcap_pkthdr header;
+
+  //실제 패킷 데이터(내용물)을 가리킬 포인터
+  //u_char는 unsigned_char로써 0~255, 1바이트를 의미
+  const u_char *packet;
+
+  //pcap_next: 앞서 선택한 네트워크 인터페이스를 통해 패킷을 딱 하나만 수집함
+  //잡은 패킷의 부가정보를 &header에 저장
+  //packet도 포인터 변수가 됨(수집한 패킷의 데이터가 저장되어있는 첫번째 메모리 주소를 저장하고 있음
+  packet = pcap_next(handle, &header);
+
+  if(packet){
+    std::cout << ">>>캡쳐 성공!<<<" << std::endl;
+
+    // packet을 단순 바이트 포인터에서 구조체 포인터 변수로 강제 형변환(casting)
+    struct EthernetHeader *eth =(struct EthernetHeader *)packet;
+
+    //1. 목적지 MAC 주소 출력
+    printf("Dst MAC: %02X:%02X:%02X:%02X:%02X:%02X \n", 
+      eth -> dest[0], eth -> dest[1], eth -> dest[2],
+      eth -> dest[3], eth -> dest[4], eth -> dest [5]);
+
+    //2. 출발지 MAC 주소 출력
+    printf("Src MAC:%02X:%02X:%02X:%02X:%02X:%02X \n",
+    eth -> src[0], eth ->src[1],eth ->src[2],
+    eth ->src[3],eth ->src[4],eth ->src[5]);
+
+    //3. 상위 계층 프로토콜 출력
+    //네트워크 바이트 오더는 Big Edian으로 저장되지만, ARM CPU 등은 Little Edian으로 바이트를 저장하기 때문에 ntohs라는 메서드로 바이트 저장 순서를 변경해줘야함
+    u_short NetProtocol = ntohs(eth -> type);
+    printf("Network Protocol: 0x%04X", NetProtocol);
+
+    if(NetProtocol == 0x0800) printf("(IPv4)\n");
+    else if(NetProtocol == 0x0806) printf("(ARP)\n");
+    else printf("(Unknown)\n");
+
+
+  } else{
+    std::cout << "패킷을 놓쳤습니다" << std::endl;
+  }
+
+  pcap_close(handle); //handle 제어를 위해 할당한 메모리 해제
+  pcap_freealldevs(interfaces); // 네트워크 인터페이스 목록을 위해 할당한 메모리 해제
+  return 0;
+
+  
+}
+
