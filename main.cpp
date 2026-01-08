@@ -99,13 +99,41 @@ struct TCPHeader {
       //TCP 헤더의 시작 위치 계산
       u_char *TCP_Header = IP_Header + IP_len;
 
+     
+    
       //TCP_Header를 TCP 헤더 구조체 변수로 강제 형변환
       struct TCPHeader *TCP = (struct TCPHeader *)TCP_Header;
+
+      //paylaod 시작 위치 계산
+      
+      u_char TCP_len = ntohs(TCP -> len_reserve_flags) >> 12; // len_reverse_flags에서 상위 4비트 길이 정보만 추출
+      TCP_len *= 4; // X4 연산을 해줘야함
+      u_char *Payload = TCP_Header + TCP_len; //payload의 시작 위치 = TCP 헤더 시작 위치 + TCP 헤더 길이
+      
+      u_int payload_len = ntohs(ip -> Tot_len) - IP_len - TCP_len; //payload 길이 = ip 데이터 그램의 총 길이 - ip 헤더 길이 - TCP 헤더 길이
+
+      if(payload_len > 0){
+        printf("Paylaod Data detected : %d bytes\n", payload_len);
+        printf(" Data(Hex): ");
+
+        //payload의 길이가 16바이트가 넘어서면 16바이트로 제한
+        int effective_payload_len = (payload_len < 16) ? payload_len : 16;
+        for(int i=0; i< effective_payload_len; i++){
+          printf("%02X",Payload[i]); 
+        }
+        printf("\n");
+
+      }else{
+        printf("[No payload data]\n");
+      }
+
 
       //구조체 변수를 통해 소스/목적지 포트번호 출력, 포트번호도 Big Edian이기 때문에 Little Edian으로 변환
       std::cout << "TCP Source Port = " << ntohs(TCP -> src_port) << std::endl;
       std::cout << "TCP Destination Port = " << ntohs(TCP -> dst_port) << std::endl;
-
+      
+      
+      
       }
       
 
