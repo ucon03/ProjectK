@@ -1,18 +1,48 @@
+// 1개의 패킷을 수집하여 링크 계층 프레임의 패킷 길이, 소스/목적지 주소와 상위 계층이 사용하는 프로토콜을 출력하는 프로그램
+
 #include <iostream> // C++의 입출력 라이브러리, 컴파일 타임에 타입 안정성을 높일 수 있음
 #include <pcap.h>
 #include <string> // C와 달리 문자열을 유연하게 다룰 수 있음
 
+
 #ifndef u_char
 typedef unsigned char u_char;
+typedef unsigned short u_short;
+typedef unsigned int u_int;
 #endif
 
+// 이더넷 프레임의 헤더를 분석하기 위한 구조체 선언
 struct EthernetHeader {
   u_char dest[6];
   u_char src[6];
   u_short type;
 };
 
+//IP 데이터그램의 헤더를 분석하기 위한 구조체 선언
+struct IPHeader {
+  u_char ver_IHL;
+  u_char TOS;
+  u_short Tot_len;
+  u_short Id;
+  u_short Flags_FO;
+  u_char TTL;
+  u_char Protocol;
+  u_short Checksum;
+  struct in_addr src;
+  struct in_addr dst;
+};
 
+//TCP 세그먼트 헤더를 분석하기 위한 구조체 선언
+struct TCPHeader {
+  u_short src_port;
+  u_short dst_port;
+  u_int SeqNum;
+  u_int AckNum;
+  u_short len_reserve_flags;
+  u_short window_size;
+  u_short Checksum;
+  u_short Urgent_Pointer;
+};
 
 int main(){
   //1. 준비물 챙기기
@@ -65,7 +95,7 @@ int main(){
 
   //pcap_next: 앞서 선택한 네트워크 인터페이스를 통해 패킷을 딱 하나만 수집함
   //잡은 패킷의 부가정보를 &header에 저장
-  //packet도 포인터 변수가 됨(수집한 패킷의 데이터가 저장되어있는 첫번째 메모리 주소를 저장하고 있음
+  //packet도 포인터 변수가 됨(수집한 패킷의 데이터가 저장되어있는 첫번째 메모리 주소를 저장하고 있음)
   packet = pcap_next(handle, &header);
 
   if(packet){
@@ -89,10 +119,49 @@ int main(){
     u_short NetProtocol = ntohs(eth -> type);
     printf("Network Protocol: 0x%04X", NetProtocol);
 
-    if(NetProtocol == 0x0800) printf("(IPv4)\n");
+    if(NetProtocol == 0x0800) {
+      printf("(IPv4)\n");
+      //주소 계산을 정확하게 하기 위해 packet 변수를 u_char형으로 형변환을 해줌
+      u_char *IP_Header = (u_char *) packet;
+      //IP 헤더의 시작 지점 주소 계산
+      IP_Header = IP_Header + sizeof(struct EthernetHeader);
+
+      //packet에 대해 IP 헤더 구조체 포인터 변수로 강제 형변환
+      struct IPHeader *ip =(struct IPHeader *)IP_Header;
+      std::string src_address = inet_ntoa(ip -> src);
+      std::string dst_address = inet_ntoa(ip -> dst);
+      
+      //구조체 변수를 통해 소스/목적지 IP 주소 출력
+      std::cout << "IP Source Address = "<< src_address << std::endl;
+      std::cout << "IP Destination Address = " << dst_address << std::endl;
+    
+      // Protocol 필드가 6이면 TCP 프로토콜이라는 뜻임(UDP는 17, ICMP는 1)
+      if(ip -> Protocol == 6){
+      
+      printf("TCP\n");
+
+        //ver_IHL에서 IHL의 정보만 추출
+      u_char temp = ip -> ver_IHL;
+      u_char IP_len = temp & 0x0F;
+      IP_len *= 4;
+
+      //TCP 헤더의 시작 위치 계산
+      u_char *TCP_Header = IP_Header + IP_len;
+
+      //TCP_Header를 TCP 헤더 구조체 변수로 강제 형변환
+      struct TCPHeader *TCP = (struct TCPHeader *)TCP_Header;
+
+      //구조체 변수를 통해 소스/목적지 포트번호 출력, 포트번호도 Big Edian이기 때문에 Little Edian으로 변환
+      std::cout << "TCP Source Port = " << ntohs(TCP -> src_port) << std::endl;
+      std::cout << "TCP Destination Port =" << ntohs(TCP -> dst_port) << std::endl;
+
+      }
+      
+
+    }
     else if(NetProtocol == 0x0806) printf("(ARP)\n");
     else printf("(Unknown)\n");
-
+  
 
   } else{
     std::cout << "패킷을 놓쳤습니다" << std::endl;
