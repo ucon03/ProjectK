@@ -1,0 +1,19 @@
+# 빌드 결과물
+build/
+bin/
+*.o
+*.exe
+
+# 로그
+*.log
+
+# IDE 설정
+.idea/
+.vscode/
+
+# 환경 설정/비밀키
+.env
+config/local.json
+
+#sniffer
+sniffer
